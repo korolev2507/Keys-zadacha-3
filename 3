@@ -1,0 +1,113 @@
+sql-- =====================================================================
+-- 1. СТРАТЕГИЯ РАЗВЕРТЫВАНИЯ: Создание базы данных и переключение контекста
+-- =====================================================================
+CREATE DATABASE IF NOT EXISTS tourism_db
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+
+USE tourism_db;
+
+-- Отключаем проверку внешних ключей для безопасного пересоздания таблиц
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS services;
+DROP TABLE IF EXISTS tours;
+DROP TABLE IF EXISTS clients;
+DROP TABLE IF EXISTS statuses;
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- =====================================================================
+-- 2. ТАБЛИЦЫ-СПРАВОЧНИКИ (Условно-постоянная информация)
+-- =====================================================================
+
+-- Справочник клиентов
+CREATE TABLE clients (
+    client_id INT AUTO_INCREMENT COMMENT 'Первичный ключ клиента',
+    first_name VARCHAR(50) NOT NULL COMMENT 'Имя',
+    last_name VARCHAR(50) NOT NULL COMMENT 'Фамилия',
+    passport_number VARCHAR(20) NOT NULL COMMENT 'Серия и номер паспорта',
+    phone VARCHAR(20) NOT NULL COMMENT 'Номер телефона',
+    email VARCHAR(100) NULL COMMENT 'Электронная почта',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_clients PRIMARY KEY (client_id),
+    CONSTRAINT uq_passport UNIQUE (passport_number)
+) ENGINE=InnoDB COMMENT='Справочник клиентов компании';
+
+-- Справочник туров
+CREATE TABLE tours (
+    tour_id INT AUTO_INCREMENT COMMENT 'Первичный ключ тура',
+    tour_name VARCHAR(150) NOT NULL COMMENT 'Название туристического направления',
+    country VARCHAR(100) NOT NULL COMMENT 'Страна назначения',
+    duration_days INT NOT NULL COMMENT 'Продолжительность тура в днях',
+    base_price DECIMAL(10, 2) NOT NULL COMMENT 'Базовая стоимость тура без доп. услуг',
+    CONSTRAINT pk_tours PRIMARY KEY (tour_id),
+    CONSTRAINT chk_tour_price CHECK (base_price >= 0),
+    CONSTRAINT chk_tour_days CHECK (duration_days > 0)
+) ENGINE=InnoDB COMMENT='Каталог предлагаемых туров';
+
+-- Справочник дополнительных услуг
+CREATE TABLE services (
+    service_id INT AUTO_INCREMENT COMMENT 'Первичный ключ услуги',
+    service_name VARCHAR(150) NOT NULL COMMENT 'Наименование услуги (VIP-трансфер, экскурсии)',
+    service_price DECIMAL(10, 2) NOT NULL COMMENT 'Стоимость услуги',
+    CONSTRAINT pk_services PRIMARY KEY (service_id),
+    CONSTRAINT chk_service_price CHECK (service_price >= 0)
+) ENGINE=InnoDB COMMENT='Справочник дополнительных сопутствующих услуг';
+
+-- Справочник статусов заказов
+CREATE TABLE statuses (
+    status_id INT AUTO_INCREMENT COMMENT 'Первичный ключ статуса',
+    status_name VARCHAR(50) NOT NULL COMMENT 'Название статуса (Оформлен, Оплачен, Отменен)',
+    CONSTRAINT pk_statuses PRIMARY KEY (status_id),
+    CONSTRAINT uq_status_name UNIQUE (status_name)
+) ENGINE=InnoDB COMMENT='Справочник состояний обработки заказов';
+
+
+-- =====================================================================
+-- 3. ТАБЛИЦА ПЕРЕМЕННОЙ ИНФОРМАЦИИ (Транзакционная таблица фактов)
+-- =====================================================================
+
+-- Таблица заказов туров
+CREATE TABLE orders (
+    order_id INT AUTO_INCREMENT COMMENT 'Первичный ключ заказа',
+    order_date DATE NOT NULL COMMENT 'Дата оформления договора',
+    client_id INT NOT NULL COMMENT 'Ссылка на клиента',
+    tour_id INT NOT NULL COMMENT 'Ссылка на тур',
+    service_id INT NULL COMMENT 'Ссылка на доп. услугу (может отсутствовать)',
+    status_id INT NOT NULL COMMENT 'Ссылка на статус',
+    final_price DECIMAL(10, 2) NOT NULL COMMENT 'Итоговая стоимость с учетом скидок/наценок',
+    
+    -- Определение первичного ключа
+    CONSTRAINT pk_orders PRIMARY KEY (order_id),
+    
+    -- Контроль корректности данных
+    CONSTRAINT chk_final_price CHECK (final_price >= 0),
+    
+    -- Создание внешних ключей (Связи между таблицами)
+    CONSTRAINT fk_orders_clients FOREIGN KEY (client_id) 
+        REFERENCES clients (client_id) 
+        ON DELETE RESTRICT 
+        ON UPDATE CASCADE,
+        
+    CONSTRAINT fk_orders_tours FOREIGN KEY (tour_id) 
+        REFERENCES tours (tour_id) 
+        ON DELETE RESTRICT 
+        ON UPDATE CASCADE,
+        
+    CONSTRAINT fk_orders_services FOREIGN KEY (service_id) 
+        REFERENCES services (service_id) 
+        ON DELETE SET NULL 
+        ON UPDATE CASCADE,
+        
+    CONSTRAINT fk_orders_statuses FOREIGN KEY (status_id) 
+        REFERENCES statuses (status_id) 
+        ON DELETE RESTRICT 
+        ON UPDATE CASCADE
+) ENGINE=InnoDB COMMENT='Регистр заказов туров (переменная информация)';
+
+-- =====================================================================
+-- 4. ИНДЕКСАЦИЯ ДЛЯ ОПТИМИЗАЦИИ ПОИСКА (Аналог индексов Workbench)
+-- =====================================================================
+CREATE INDEX idx_orders_date ON orders(order_date);
+CREATE INDEX idx_clients_lbs ON clients(last_name, first_name);
+CREATE INDEX idx_tours_country ON tours(country);
